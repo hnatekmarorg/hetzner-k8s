@@ -26,6 +26,7 @@ Keycloak Group → Keycloak Realm Role → OpenBao OIDC Role (boundGroups) → O
 | ArgoCD | https://argocd.hnatekmar.xyz/argocd | `argocd-hnatekmar-xyz` | OIDC | ArgoCD RBAC `g, hnatekmarorg-admin, role:admin` |
 | ArgoCD Bootstrap | https://argocd-bootstrap.hnatekmar.xyz | `argocd-bootstrap-hnatekmar-xyz` | OIDC | ArgoCD RBAC `g, hnatekmarorg-admin, role:admin` |
 | Grafana | https://monitoring-hetzner.hnatekmar.xyz | `grafana-hnatekmar-xyz` | OIDC (authorization code) | Grafana `role_attribute_path`: `algovectra` + `hnatekmarorg-admin` → Admin |
+| Proxmox VE (balteus) | https://balteus.mgmt.hnatekmar.dev:8006 | `proxmox-balteus` | OIDC (authorization code, PKCE) | PVE group `hnatekmarorg-admin-keycloak` (from the `groups` claim) → `Administrator` on `/` |
 | `kubectl-hnatekmar-xyz` | kubectl / kubeconfig | PUBLIC | `http://localhost:8000`, `http://localhost:18000` |
 | kubectl (kubeconfig) | — (CLI) | `kubectl-hnatekmar-xyz` | OIDC + PKCE via `kubelogin` | Kubernetes RBAC, from the token's `groups` claim |
 
@@ -51,11 +52,21 @@ Both providers sync GitHub username and email into the Keycloak user profile.
 | `argocd-hnatekmar-xyz` | ArgoCD | CONFIDENTIAL | `https://argocd.hnatekmar.xyz/argocd/auth/callback`, `http://localhost:8080/argocd/auth/callback` |
 | `argocd-bootstrap-hnatekmar-xyz` | ArgoCD Bootstrap | CONFIDENTIAL | `https://argocd-bootstrap.hnatekmar.xyz/auth/callback`, `http://localhost:8080/auth/callback` |
 | `grafana-hnatekmar-xyz` | Grafana | CONFIDENTIAL | `https://monitoring-hetzner.hnatekmar.xyz/login/generic_oauth` |
+| `proxmox-balteus` | Proxmox VE (balteus) | CONFIDENTIAL | `https://balteus.mgmt.hnatekmar.dev:8006`, `https://balteus.mgmt.hnatekmar.dev:8006/*`, `https://172.16.10.38:8006`, `https://172.16.10.38:8006/*` |
 
 - Manifests: `crossplane/config/keycloak/clients/*.yaml`
 - `kubectl-hnatekmar-xyz` is the only PUBLIC client here: PKCE instead of a secret, so there is
   nothing to sync into a namespace and no `writeConnectionSecretToRef` on the resource.
 - Client secrets are written to connection secrets and synced into the service namespace via ExternalSecrets (see `argocd/argocd-external-secret.yaml`, `argocd/argocd-bootstrap-external-secret.yaml`).
+
+- Proxmox's OpenID realm is a host-side setting, not a cluster object: `pveum realm add keycloak
+  --type openid --issuer-url https://sso.hnatekmar.xyz/realms/master --client-id proxmox-balteus
+  --username-claim preferred_username --autocreate 1 --groups-claim groups` on balteus
+  (`/etc/pve/domains.cfg`). `keycloak` is the **default** realm; the older `authentik` realm still
+  points at an unreachable Authentik (172.16.100.30:9000) and is no longer the default.
+  PVE maps each `groups` claim entry `<name>` to the PVE group `<name>-keycloak` when that group
+  exists (realm role `hnatekmarorg-admin` → `hnatekmarorg-admin-keycloak`, holder of the
+  `Administrator` ACL); users are autocreated on first login as `<preferred_username>@keycloak`.
 
 ## Kubernetes Cluster Access
 
