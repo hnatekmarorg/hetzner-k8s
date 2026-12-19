@@ -4,7 +4,7 @@ metadata:
   name: kiseki-ssh-ca
   namespace: crossplane-system
 spec:
-  deletionPolicy: Retain
+  deletionPolicy: Orphan
   forProvider:
     backend: kiseki-ssh
     generateSigningKey: true
