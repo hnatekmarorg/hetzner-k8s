@@ -1,0 +1,84 @@
+---
+# Keycloak OIDC client for Proxmox VE on balteus — the web UI at
+# https://balteus.mgmt.hnatekmar.dev:8006.
+#
+# PVE's OpenID realm (`keycloak`, stored in /etc/pve/domains.cfg on the host) authenticates
+# against this client. Its redirect URI is the page ORIGIN with no path — the UI sends
+# location.origin as redirect-url and finishes the code exchange via XHR at
+# /access/openid/login — so the bare origin is registered exactly, plus `/*` beside it for
+# any path below. Both the FQDN and the mgmt IP are listed because Keycloak matches the
+# redirect URI byte-for-byte against the origin the browser actually used.
+#
+# Default scopes follow the estate's human-client convention (acr/email/profile/roles/
+# web-origins/microprofile-jwt, plus the realm-default basic): microprofile-jwt is what puts
+# the user's effective realm roles into the `groups` claim, which PVE reads via
+# --groups-claim groups and maps to `<name>-keycloak` PVE groups (membership is applied only
+# for PVE groups that already exist — `hnatekmarorg-admin-keycloak` is the one carrying the
+# Administrator ACL).
+#
+# ADOPTED, not created: the client was created out-of-band during SSO provisioning and
+# crossplane.io/external-name pins its Keycloak UUID so the provider observes and adopts it
+# (same pattern as forgejo-client.yaml).
+apiVersion: openidclient.keycloak.crossplane.io/v1alpha1
+kind: Client
+metadata:
+  name: proxmox-balteus
+  namespace: crossplane-system
+  annotations:
+    crossplane.io/external-name: 70464a5e-efce-4ae2-b4ac-ae7d1992e8c9
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  deletionPolicy: Delete
+  writeConnectionSecretToRef:
+    name: proxmox-balteus
+    namespace: crossplane-system
+  providerConfigRef:
+    name: sso-hnatekmar-xyz
+  forProvider:
+    realmId: master
+    clientId: proxmox-balteus
+    name: Proxmox VE (balteus)
+    description: Proxmox VE web UI on balteus — OpenID Connect SSO realm 'keycloak'
+    accessType: CONFIDENTIAL
+    clientAuthenticatorType: client-secret
+    enabled: true
+    standardFlowEnabled: true
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: false
+    fullScopeAllowed: true
+    rootUrl: https://balteus.mgmt.hnatekmar.dev:8006
+    baseUrl: /
+    validRedirectUris:
+      - https://balteus.mgmt.hnatekmar.dev:8006
+      - https://balteus.mgmt.hnatekmar.dev:8006/*
+      - https://172.16.10.38:8006
+      - https://172.16.10.38:8006/*
+    validPostLogoutRedirectUris:
+      - https://balteus.mgmt.hnatekmar.dev:8006/*
+    webOrigins:
+      - https://balteus.mgmt.hnatekmar.dev:8006
+      - https://172.16.10.38:8006
+---
+apiVersion: openidclient.keycloak.crossplane.io/v1alpha1
+kind: ClientDefaultScopes
+metadata:
+  name: proxmox-balteus-default-scopes
+  namespace: crossplane-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  deletionPolicy: Delete
+  providerConfigRef:
+    name: sso-hnatekmar-xyz
+  forProvider:
+    realmId: master
+    clientIdRef:
+      name: proxmox-balteus
+    defaultScopes:
+      - acr
+      - basic
+      - email
+      - profile
+      - roles
+      - web-origins
+      - microprofile-jwt
