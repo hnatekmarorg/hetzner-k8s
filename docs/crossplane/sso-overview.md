@@ -27,6 +27,8 @@ Keycloak Group → Keycloak Realm Role → OpenBao OIDC Role (boundGroups) → O
 | ArgoCD Bootstrap | https://argocd-bootstrap.hnatekmar.xyz | `argocd-bootstrap-hnatekmar-xyz` | OIDC | ArgoCD RBAC `g, hnatekmarorg-admin, role:admin` |
 | Grafana | https://monitoring-hetzner.hnatekmar.xyz | `grafana-hnatekmar-xyz` | OIDC (authorization code) | Grafana `role_attribute_path`: `algovectra` + `hnatekmarorg-admin` → Admin |
 | Proxmox VE (balteus) | https://balteus.mgmt.hnatekmar.dev:8006 | `proxmox-balteus` | OIDC (authorization code, PKCE) | PVE group `hnatekmarorg-admin-keycloak` (from the `groups` claim) → `Administrator` on `/` |
+| Hermes webapp (personal) | https://hermes.personal-hermes.hnatekmar.dev | `personal-hermes-webapp` | OIDC (authorization code, PKCE) | Realm accounts (Hermes authenticates, does not authorize) |
+| Hermes webapp (work) | https://work-hermes.mgmt.hnatekmar.dev | `hermes-work` | OIDC (authorization code, PKCE) | Realm accounts (Hermes authenticates, does not authorize) |
 | `kubectl-hnatekmar-xyz` | kubectl / kubeconfig | PUBLIC | `http://localhost:8000`, `http://localhost:18000` |
 | kubectl (kubeconfig) | — (CLI) | `kubectl-hnatekmar-xyz` | OIDC + PKCE via `kubelogin` | Kubernetes RBAC, from the token's `groups` claim |
 
@@ -53,10 +55,16 @@ Both providers sync GitHub username and email into the Keycloak user profile.
 | `argocd-bootstrap-hnatekmar-xyz` | ArgoCD Bootstrap | CONFIDENTIAL | `https://argocd-bootstrap.hnatekmar.xyz/auth/callback`, `http://localhost:8080/auth/callback` |
 | `grafana-hnatekmar-xyz` | Grafana | CONFIDENTIAL | `https://monitoring-hetzner.hnatekmar.xyz/login/generic_oauth` |
 | `proxmox-balteus` | Proxmox VE (balteus) | CONFIDENTIAL | `https://balteus.mgmt.hnatekmar.dev:8006`, `https://balteus.mgmt.hnatekmar.dev:8006/*`, `https://172.16.10.38:8006`, `https://172.16.10.38:8006/*` |
+| `personal-hermes-webapp` | Hermes webapp (personal) | PUBLIC | `https://hermes.personal-hermes.hnatekmar.dev/auth/callback` |
+| `hermes-work` | Hermes webapp (work) | PUBLIC | `https://work-hermes.mgmt.hnatekmar.dev/auth/callback` |
 
 - Manifests: `crossplane/config/keycloak/clients/*.yaml`
-- `kubectl-hnatekmar-xyz` is the only PUBLIC client here: PKCE instead of a secret, so there is
-  nothing to sync into a namespace and no `writeConnectionSecretToRef` on the resource.
+- `kubectl-hnatekmar-xyz`, `personal-hermes-webapp` and `hermes-work` are PUBLIC clients: PKCE
+  instead of a secret, so there is nothing to sync into a namespace and no
+  `writeConnectionSecretToRef` on the resource.
+- The two Hermes clients override the realm's 60s `accessTokenLifespan` with 900s
+  (`accessTokenLifespan`), because Hermes uses the ID token — whose `exp` follows the access-token
+  lifespan — as its session; see `docs/crossplane/keycloak.md` → *Client token lifespans*.
 - Client secrets are written to connection secrets and synced into the service namespace via ExternalSecrets (see `argocd/argocd-external-secret.yaml`, `argocd/argocd-bootstrap-external-secret.yaml`).
 
 - Proxmox's OpenID realm is a host-side setting, not a cluster object: `pveum realm add keycloak

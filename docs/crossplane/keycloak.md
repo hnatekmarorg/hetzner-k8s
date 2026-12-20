@@ -107,6 +107,28 @@ spec:
 - `validRedirectUris`: List of allowed callback URLs
 - `webOrigins`: List of allowed CORS origins
 - `pkceCodeChallengeMethod`: `S256` for PKCE support (public clients)
+- `accessTokenLifespan`: Per-client override (seconds, string) for the access-token lifespan
+
+### Client token lifespans
+
+The **master realm's default access-token lifespan is 60s** and the realm settings are not managed
+by Crossplane — so an unannotated client gets 60s tokens. A client that can live with that (most
+confidential services refresh with their refresh token) needs nothing; a client whose *session* is
+the token does:
+
+- Keycloak derives an ID token's `exp` from the same value as the access token
+  (`TokenManager.generateIDToken` sets `idToken.exp(accessToken.getExp())`, and the expiration
+  honours the client attribute `access.token.lifespan` before the realm default).
+- Hermes (`dashboard.oauth.provider: self-hosted`) stores the ID token as its session cookie/bearer
+  and refreshes when `now >= expires_at - 60s` (the desktop's `tokenNeedsRefresh` skew). A 60s TTL
+  means the skew is never satisfied → a refresh on **every** request. Per-client
+  `accessTokenLifespan: "900"` (15 min) fixes that; see `personal-hermes-webapp-client.yaml` and
+  `hermes-work-client.yaml`.
+- A refresh token is *not* affected by `accessTokenLifespan`. Online refresh tokens are capped by
+  the realm's SSO session (`ssoSessionIdleTimeout`, `ssoSessionMaxLifespan` — 8h/10h here), so a
+  client that must stay signed in longer requests the `offline_access` scope instead (offline refresh
+  tokens follow `offlineSessionIdleTimeout`, 30 days here). The scope has to be allowed on the
+  client — `ClientOptionalScopes` with `offline_access` — and requested by the app.
 
 ### Group Roles (group.keycloak.crossplane.io/v1alpha1)
 

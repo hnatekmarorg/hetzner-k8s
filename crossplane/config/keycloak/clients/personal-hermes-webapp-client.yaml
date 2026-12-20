@@ -1,0 +1,105 @@
+---
+# Keycloak OIDC client for the personal Hermes webapp — https://hermes.personal-hermes.hnatekmar.dev.
+#
+# PUBLIC + PKCE S256: Hermes' bundled self-hosted OIDC provider is an authorization-code relying
+# party with no client secret (dashboard.oauth.provider: self-hosted). There is no connection
+# secret to write — a public client has no secret.
+#
+# ADOPTED, not created: the client was created out-of-band when SSO was wired for the personal
+# instance; crossplane.io/external-name pins its Keycloak UUID so the provider observes and adopts
+# it (same pattern as proxmox-balteus-client.yaml).
+#
+# WHY accessTokenLifespan IS SET. The master realm default (accessTokenLifespan=60s) also sets the
+# ID token's exp — Keycloak derives both from the client's access-token lifespan
+# (TokenManager.generateTokenExpiration + idToken.exp(accessToken.getExp())). Hermes keeps that ID
+# token AS its session: the session cookie's Max-Age and Session.expires_at are the token exp, and
+# the desktop client refreshes whenever now >= expires_at - 60 (tokenNeedsRefresh skewSeconds=60 in
+# apps/desktop/electron/native-oauth.ts). With a 60s TTL the skew is never satisfied, so the desktop
+# refreshes on EVERY request — measured against this realm at ~2k refresh_success/hour for one
+# user. 15 minutes matches the TTL Hermes documents for OAuth providers and leaves room for the
+# 60s refresh margin (refresh every ~14 min instead of every request).
+#
+# offline_access stays in the optional scopes: it is what lets the instance request a long-lived
+# (offline) refresh token — Hermes only asks for it when dashboard.oauth.self_hosted.scopes includes
+# it; see the work-hermes config PR.
+apiVersion: openidclient.keycloak.crossplane.io/v1alpha1
+kind: Client
+metadata:
+  name: personal-hermes-webapp
+  namespace: crossplane-system
+  annotations:
+    crossplane.io/external-name: cc2dc07a-5c99-4db2-9054-34d4082152b4
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  deletionPolicy: Delete
+  providerConfigRef:
+    name: sso-hnatekmar-xyz
+  forProvider:
+    realmId: master
+    clientId: personal-hermes-webapp
+    name: personal-hermes Hermes webapp
+    description: Personal Hermes webapp (hermes.personal-hermes.hnatekmar.dev) OIDC sign-in
+    accessType: PUBLIC
+    clientAuthenticatorType: client-secret
+    enabled: true
+    standardFlowEnabled: true
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: false
+    fullScopeAllowed: true
+    pkceCodeChallengeMethod: S256
+    backchannelLogoutSessionRequired: true
+    backchannelLogoutRevokeOfflineSessions: false
+    useRefreshTokens: true
+    # Overrides the realm's 60s default — see the header. Seconds as a string (Terraform schema).
+    accessTokenLifespan: "900"
+    validRedirectUris:
+      - https://hermes.personal-hermes.hnatekmar.dev/auth/callback
+    validPostLogoutRedirectUris:
+      - https://hermes.personal-hermes.hnatekmar.dev/*
+    webOrigins:
+      - https://hermes.personal-hermes.hnatekmar.dev
+---
+apiVersion: openidclient.keycloak.crossplane.io/v1alpha1
+kind: ClientDefaultScopes
+metadata:
+  name: personal-hermes-webapp-default-scopes
+  namespace: crossplane-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  deletionPolicy: Delete
+  providerConfigRef:
+    name: sso-hnatekmar-xyz
+  forProvider:
+    clientIdRef:
+      name: personal-hermes-webapp
+    realmId: master
+    defaultScopes:
+      - acr
+      - basic
+      - email
+      - profile
+      - roles
+      - web-origins
+---
+apiVersion: openidclient.keycloak.crossplane.io/v1alpha1
+kind: ClientOptionalScopes
+metadata:
+  name: personal-hermes-webapp-optional-scopes
+  namespace: crossplane-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  deletionPolicy: Delete
+  providerConfigRef:
+    name: sso-hnatekmar-xyz
+  forProvider:
+    clientIdRef:
+      name: personal-hermes-webapp
+    realmId: master
+    optionalScopes:
+      - address
+      - microprofile-jwt
+      - offline_access
+      - organization
+      - phone
