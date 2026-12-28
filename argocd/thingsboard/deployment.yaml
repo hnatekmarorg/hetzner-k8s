@@ -8,6 +8,12 @@ metadata:
     app.kubernetes.io/component: tb-node
 spec:
   replicas: 1
+  # hostNetwork binds 1883/8883/5683-5688 directly on the node, so a second pod
+  # cannot come up while the old one still holds them. Recreate makes the new
+  # pod start only after the old one is gone (RollingUpdate would deadlock on
+  # "address already in use").
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/name: thingsboard
@@ -29,7 +35,9 @@ spec:
           effect: NoSchedule
       containers:
         - name: tb-node
-          image: thingsboard/tb-node:4.2.0
+          # >= 4.2.2.2 for MQTT TLS PEM auto-reload; from 4.2.0 the DB upgrade
+          # job must run once first (docs/thingsboard.md, Upgrades).
+          image: thingsboard/tb-node:4.2.2.9
           ports:
             - name: http
               containerPort: 8080
@@ -99,13 +107,17 @@ spec:
               value: /certs/tls.crt
             - name: MQTT_SSL_PEM_KEY
               value: /certs/tls.key
+            # Reload rotated PEMs without a restart: tb-node polls /certs every
+            # 60 s. Needs >= 4.2.2.2 — 4.2.0 read the PEM only at startup and
+            # kept serving the expired cert after renewal.
+            - name: TB_TRANSPORT_SSL_CERTIFICATE_RELOAD_ENABLED
+              value: "true"
             # Surface the MQTTS checker in the UI connectivity widget
             # (host/port default to TB_SERVICE_BASE_URL host + 8883)
             - name: DEVICE_CONNECTIVITY_MQTTS_ENABLED
               value: "true"
-          # Live-reload: TB polls rotated PEMs every 60s
-          # (TB_TRANSPORT_SSL_CERTIFICATE_RELOAD_ENABLED). Mount must NOT use
-          # subPath or kubelet won't sync renewed certs into the pod.
+          # Live-reload (tb-node >= 4.2.2.2): TB polls rotated PEMs every 60 s.
+          # Mount must NOT use subPath or kubelet won't sync renewed certs.
           volumeMounts:
             - name: mqtt-tls
               mountPath: /certs
